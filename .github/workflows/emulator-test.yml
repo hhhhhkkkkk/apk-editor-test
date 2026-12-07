@@ -1,0 +1,92 @@
+name: Emulator test — Apk Editor 5.0
+
+# What this does (no phone needed):
+#  - Boots an Android 15 (API 35) x86_64 emulator with KVM on a GitHub-hosted runner.
+#  - Installs apk-editor-5.0-fa.apk (ARM64-only) — the Google APIs x86_64 image
+#    includes the ARM native bridge, so ARM64 APKs install and run (translated).
+#  - Installs test-app.apk (APK Explorer & Editor, com.apk.editor) as the target app.
+#  - Launches Apk Editor, grants storage permission, drives it briefly with monkey,
+#    and captures full logcat + screenshots as artifacts.
+# Run it manually: Actions tab -> "Emulator test — Apk Editor 5.0" -> Run workflow.
+
+"on":
+  workflow_dispatch:
+
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download Apk Editor 5.0 APK
+        run: |
+          curl -L -o apk-editor-5.0-fa.apk "https://muse.ai/files/1350361801496909/1124225893570611/ywxplv03f5hld53vfz7f7ovv/apk-editor-5.0-fa.apk"
+          ls -lh apk-editor-5.0-fa.apk
+          echo "expected sha256: 11ae46070203877b095a593f15d02ce9012a6c69933d2502c2a4c6ecb251aaa5"
+          sha256sum apk-editor-5.0-fa.apk
+
+      - name: Sanity check APKs
+        run: |
+          ls -lh apk-editor-5.0-fa.apk test-app.apk
+          sha256sum apk-editor-5.0-fa.apk test-app.apk
+
+      - name: Emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set +e
+            mkdir -p emu-out
+            APP_PKG=com.gmail.heagoo.apkeditor.pro
+            TEST_PKG=com.apk.editor
+
+            echo "=== 1. Install test app (target) ==="
+            adb install -r test-app.apk
+            echo "test-app install exit: $?"
+            adb shell pm list packages | grep $TEST_PKG || echo "TEST APP NOT INSTALLED"
+
+            echo "=== 2. Install Apk Editor 5.0 (ARM64-only) ==="
+            adb install -r apk-editor-5.0-fa.apk
+            echo "apk-editor install exit: $?"
+            adb shell pm list packages | grep $APP_PKG || echo "APK EDITOR NOT INSTALLED"
+
+            echo "=== 3. Grant permissions ==="
+            adb shell pm grant $APP_PKG android.permission.POST_NOTIFICATIONS || true
+            adb shell appops set --uid $APP_PKG MANAGE_EXTERNAL_STORAGE allow || true
+            adb shell appops set --uid $APP_PKG MANAGE_EXTERNAL_STORAGE allow --user 0 || true
+            adb shell settings put global external_storage_enforced 0 || true
+
+            echo "=== 4. Launch Apk Editor ==="
+            adb shell am start -n $APP_PKG/com.rull.mod.SplashActivity
+            sleep 15
+            adb shell dumpsys activity activities | grep -i -m 5 -E "ResumedActivity|apkeditor" || true
+            adb exec-out screencap -p > emu-out/01-launch.png
+
+            echo "=== 5. Drive the app briefly (monkey) ==="
+            adb shell monkey -p $APP_PKG --pct-syskeys 0 --throttle 500 -v 200 > emu-out/monkey.txt 2>&1 || true
+            sleep 5
+            adb exec-out screencap -p > emu-out/02-after-monkey.png
+
+            echo "=== 6. Logcat: crashes and errors ==="
+            adb logcat -d > emu-out/logcat-full.txt
+            adb logcat -d '*:E' > emu-out/logcat-errors.txt
+            adb logcat -d AndroidRuntime:E '*:E' > emu-out/logcat-runtime-errors.txt
+            echo "--- FATAL EXCEPTION lines ---"
+            grep -i -E "FATAL EXCEPTION|VerifyError|AndroidRuntime" emu-out/logcat-full.txt | head -50 || echo "no FATAL/VerifyError lines"
+            echo "--- Apk Editor process lines ---"
+            grep -i "apkeditor" emu-out/logcat-full.txt | head -50 || echo "no apkeditor lines"
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-test-output
+          path: emu-out/
+          if-no-files-found: error
