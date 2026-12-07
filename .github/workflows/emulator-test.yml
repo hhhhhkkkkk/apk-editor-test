@@ -55,33 +55,31 @@ jobs:
           script: |
             set +e
             mkdir -p emu-out
-            APP_PKG=com.gmail.heagoo.apkeditor.pro
-            TEST_PKG=com.apk.editor
 
             echo "=== 1. Install test app (target) ==="
             adb install -r test-app.apk
             echo "test-app install exit: $?"
-            adb shell pm list packages | grep $TEST_PKG || echo "TEST APP NOT INSTALLED"
+            adb shell pm list packages | grep com.apk.editor || echo "TEST APP NOT INSTALLED"
 
             echo "=== 2. Install Apk Editor 5.0 (ARM64-only) ==="
             adb install -r apk-editor-5.0-fa.apk
             echo "apk-editor install exit: $?"
-            adb shell pm list packages | grep $APP_PKG || echo "APK EDITOR NOT INSTALLED"
+            adb shell pm list packages | grep com.gmail.heagoo.apkeditor.pro || echo "APK EDITOR NOT INSTALLED"
 
             echo "=== 3. Grant permissions ==="
-            adb shell pm grant $APP_PKG android.permission.POST_NOTIFICATIONS || true
-            adb shell appops set --uid $APP_PKG MANAGE_EXTERNAL_STORAGE allow || true
-            adb shell appops set --uid $APP_PKG MANAGE_EXTERNAL_STORAGE allow --user 0 || true
+            adb shell pm grant com.gmail.heagoo.apkeditor.pro android.permission.POST_NOTIFICATIONS || true
+            adb shell appops set --uid com.gmail.heagoo.apkeditor.pro MANAGE_EXTERNAL_STORAGE allow || true
+            adb shell appops set --uid com.gmail.heagoo.apkeditor.pro MANAGE_EXTERNAL_STORAGE allow --user 0 || true
             adb shell settings put global external_storage_enforced 0 || true
 
             echo "=== 4. Launch Apk Editor ==="
-            adb shell am start -n $APP_PKG/com.rull.mod.SplashActivity
+            adb shell am start -n com.gmail.heagoo.apkeditor.pro/com.rull.mod.SplashActivity
             sleep 15
             adb shell dumpsys activity activities | grep -i -m 5 -E "ResumedActivity|apkeditor" || true
             adb exec-out screencap -p > emu-out/01-launch.png
 
             echo "=== 5. Drive the app briefly (monkey) ==="
-            adb shell monkey -p $APP_PKG --pct-syskeys 0 --throttle 500 -v 200 > emu-out/monkey.txt 2>&1 || true
+            adb shell monkey -p com.gmail.heagoo.apkeditor.pro --pct-syskeys 0 --throttle 500 -v 200 > emu-out/monkey.txt 2>&1 || true
             sleep 5
             adb exec-out screencap -p > emu-out/02-after-monkey.png
 
