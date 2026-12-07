@@ -32,6 +32,16 @@ jobs:
           ls -lh apk-editor-5.0-fa.apk test-app.apk
           sha256sum apk-editor-5.0-fa.apk test-app.apk
 
+      - name: Enable KVM for the runner user
+        # GitHub Ubuntu runners ship /dev/kvm, but the runner user is not in the
+        # kvm group, so the emulator probe fails and it falls back to -accel off,
+        # which emulator 37.x refuses. This udev rule restores KVM access.
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm"
+
       - name: Emulator test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -41,6 +51,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
+          emulator-boot-timeout: 1200
           script: |
             set +e
             mkdir -p emu-out
